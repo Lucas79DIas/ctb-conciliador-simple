@@ -210,10 +210,10 @@ export default function Home() {
                             Conta: {adj.conta} | Fonte: {adj.fonte}
                           </p>
                           <p className="text-slate-600">
-                            Saldo Inicial Anterior: {adj.previousFinalBalance}
+                            Saldo Final Anterior: {adj.saldoFinalAnterior}
                           </p>
                           <p className="text-slate-600">
-                            Saldo Inicial Atual: {adj.currentInitialBalance}
+                            Saldo Inicial Original: {adj.saldoInicialOriginal}
                           </p>
                           <p className="text-blue-600 font-medium">
                             Diferença: {adj.difference} →{" "}

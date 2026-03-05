@@ -1,16 +1,17 @@
 /**
  * CTB File Processor - Versão Simplificada (Front-end)
  *
- * Lógica de negócio:
+ * Lógica de negócio CORRIGIDA:
  * 1. Lê arquivo do mês anterior e mapeia saldos finais por conta;fonte;composeSaldo
  * 2. Consolida movimentações 99 existentes (máximo uma 1;99 e uma 2;99 por conta;fonte)
  * 3. Identifica divergências de saldo inicial:
- *    - saldo_inicial_novo     = saldo final do mês anterior
  *    - saldo_inicial_original = saldo inicial do mês atual (conforme arquivo)
- *    - Diferença = saldo_inicial_novo - saldo_inicial_original
- *    - Se diferença > 0 → saída (movType = "2") com valor = diferença
- *    - Se diferença < 0 → entrada (movType = "1") com valor = |diferença|
+ *    - saldo_final_anterior = saldo final do mês anterior
+ *    - Diferença = saldo_inicial_original - saldo_final_anterior
+ *    - Se diferença > 0 → entrada (movType = "1") com valor = diferença
+ *    - Se diferença < 0 → saída (movType = "2") com valor = |diferença|
  * 4. Processa arquivo:
+ *    - Corrige saldo inicial da linha 20 para o saldo final do mês anterior
  *    - Remove linhas 99 duplicadas
  *    - Adiciona linhas 99 consolidadas com ajustes aplicados
  *    - Cria novas linhas 99 para ajustes sem movimentação existente
@@ -36,8 +37,8 @@ interface Adjustment {
   conta: string;
   fonte: string;
   composeSaldo: string;
-  previousFinalBalance: string;
-  currentInitialBalance: string;
+  saldoFinalAnterior: string;
+  saldoInicialOriginal: string;
   difference: string;
   /** "1" = entrada, "2" = saída */
   movType: string;
@@ -156,21 +157,23 @@ export function processCTBFiles(
       const record = parseRecord(line);
       if (record && record.type === "20") {
         const key = `${record.conta};${record.fonte};${record.composeSaldo}`;
-        const previousFinalBalance = previousBalances.get(key) || "0";
+        const saldoFinalAnterior = previousBalances.get(key) || "0";
 
-        const saldoInicialNovo = parseNumber(previousFinalBalance);
         const saldoInicialOriginal = parseNumber(record.saldoInicial || "0");
+        const saldoFinalAnteriorNum = parseNumber(saldoFinalAnterior);
 
-        if (saldoInicialNovo !== saldoInicialOriginal) {
-          const difference = saldoInicialNovo - saldoInicialOriginal;
-          const movType = difference > 0 ? "2" : "1";
+        if (saldoInicialOriginal !== saldoFinalAnteriorNum) {
+          // Diferença = saldo_inicial_original - saldo_final_anterior
+          const difference = saldoInicialOriginal - saldoFinalAnteriorNum;
+          // Se diferença > 0 → entrada (1), se < 0 → saída (2)
+          const movType = difference > 0 ? "1" : "2";
 
           adjustments.push({
             conta: record.conta,
             fonte: record.fonte,
             composeSaldo: record.composeSaldo,
-            previousFinalBalance,
-            currentInitialBalance: record.saldoInicial || "0",
+            saldoFinalAnterior,
+            saldoInicialOriginal: record.saldoInicial || "0",
             difference: formatNumber(Math.abs(difference)),
             movType,
           });
@@ -192,7 +195,17 @@ export function processCTBFiles(
     for (const line of currentLines) {
       const record = parseRecord(line);
 
-      if (record && record.type === "21" && record.characteristic === "99") {
+      if (record && record.type === "20") {
+        // Corrige saldo inicial para o saldo final do mês anterior
+        const key = `${record.conta};${record.fonte};${record.composeSaldo}`;
+        const adjustment = adjustmentsByKey.get(key);
+
+        if (adjustment) {
+          record.saldoInicial = adjustment.saldoFinalAnterior;
+        }
+
+        processedLines.push(buildRecordLine(record));
+      } else if (record && record.type === "21" && record.characteristic === "99") {
         const movTypeKey = `${record.conta};${record.fonte};${record.movType}`;
 
         if (!processedMov99Keys.has(movTypeKey)) {
@@ -202,6 +215,8 @@ export function processCTBFiles(
 
           let finalValue = consolidated.value;
 
+          // Se existe ajuste e o tipo de movimentação bate com o ajuste,
+          // soma o valor do ajuste ao valor consolidado existente
           if (adjustment && record.movType === adjustment.movType) {
             finalValue += parseNumber(adjustment.difference);
           }
@@ -214,6 +229,7 @@ export function processCTBFiles(
           processedLines.push(buildRecordLine(updatedRecord));
           processedMov99Keys.add(movTypeKey);
         }
+        // Pula linhas 99 duplicadas
       } else {
         processedLines.push(line);
       }
